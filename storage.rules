@@ -1,0 +1,51 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isValidImage(maxBytes) {
+      return request.resource.size <= maxBytes &&
+        request.resource.contentType.matches('image/(jpeg|jpg|png|webp)');
+    }
+
+    function isValidDocument(maxBytes) {
+      return request.resource.size <= maxBytes && (
+        request.resource.contentType == 'application/pdf' ||
+        request.resource.contentType == 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+      );
+    }
+
+    // Entrepreneur profile photos (5 MB max)
+    match /profiles/entrepreneurs/{userId}/{fileName} {
+      allow read: if isAuthenticated();
+      allow write: if isAuthenticated() &&
+        request.auth.uid == userId &&
+        isValidImage(5 * 1024 * 1024);
+    }
+
+    // Investor profile photos (5 MB max)
+    match /investor_profiles/{userId}/{fileName} {
+      allow read: if isAuthenticated();
+      allow write: if isAuthenticated() &&
+        request.auth.uid == userId &&
+        isValidImage(5 * 1024 * 1024);
+    }
+
+    // Proposal logos and pitch images (10 MB max)
+    match /proposals/{proposalId}/{folder}/{fileName} {
+      allow read: if isAuthenticated();
+      allow write: if isAuthenticated() &&
+        firestore.get(/databases/(default)/documents/proposals/$(proposalId)).data.entrepreneurId == request.auth.uid &&
+        (
+          ((folder == 'images' || folder == 'logo') && isValidImage(10 * 1024 * 1024)) ||
+          (folder == 'documents' && isValidDocument(10 * 1024 * 1024))
+        );
+      allow delete: if isAuthenticated() && (
+        firestore.get(/databases/(default)/documents/proposals/$(proposalId)).data.entrepreneurId == request.auth.uid ||
+        firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.role == 'admin'
+      );
+    }
+  }
+}
